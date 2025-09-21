@@ -39,6 +39,16 @@ public sealed class AudioController : ControllerBase
         var file = form.Files.GetFile("file");
         var model = form["model"].FirstOrDefault() ?? _config.Whisper.ModelName;
         var language = form["language"].FirstOrDefault() ?? _config.Whisper.Language;
+        var prompt = form["prompt"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            prompt = form["initial_prompt"].FirstOrDefault();
+        }
+        if (prompt != null && prompt.Length > 2048)
+        {
+            return BadRequest(OpenAiError("Prompt too long. Max 2048 characters.", code: "invalid_request_error"));
+        }
+        prompt = string.IsNullOrWhiteSpace(prompt) ? null : prompt.Trim();
 
         if (file is null || file.Length == 0)
         {
@@ -72,7 +82,7 @@ public sealed class AudioController : ControllerBase
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(_config.Server.TimeoutSeconds));
-            var result = await transcriber.TranscribeAsync(wavPath, cts.Token);
+            var result = await transcriber.TranscribeAsync(wavPath, cts.Token, prompt);
             try { System.IO.File.Delete(wavPath); } catch { }
             return Ok(new
             {
@@ -105,6 +115,14 @@ public sealed class AudioController : ControllerBase
         [FromServices] AudioValidationService audioValidator,
         [FromServices] WhisperTranscriber transcriber)
     {
+        // Resolve prompt with precedence: Prompt > InitialPrompt
+        var prompt = string.IsNullOrWhiteSpace(body?.Prompt) ? body?.InitialPrompt : body!.Prompt;
+        if (prompt != null && prompt.Length > 2048)
+        {
+            return BadRequest(OpenAiError("Prompt too long. Max 2048 characters.", code: "invalid_request_error"));
+        }
+        prompt = string.IsNullOrWhiteSpace(prompt) ? null : prompt.Trim();
+
         if (body is null || string.IsNullOrWhiteSpace(body.Audio))
         {
             return BadRequest(OpenAiError("Missing 'audio' base64 field", code: "invalid_request_error"));
@@ -140,7 +158,7 @@ public sealed class AudioController : ControllerBase
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(_config.Server.TimeoutSeconds));
-            var result = await transcriber.TranscribeAsync(wavPath, cts.Token);
+            var result = await transcriber.TranscribeAsync(wavPath, cts.Token, prompt);
             try { System.IO.File.Delete(wavPath); } catch { }
             return Ok(new
             {
@@ -169,6 +187,14 @@ public sealed class AudioController : ControllerBase
         [FromServices] AudioValidationService audioValidator,
         [FromServices] WhisperTranscriber transcriber)
     {
+        // Resolve prompt with precedence: Prompt > InitialPrompt
+        var prompt = string.IsNullOrWhiteSpace(body?.Prompt) ? body?.InitialPrompt : body!.Prompt;
+        if (prompt != null && prompt.Length > 2048)
+        {
+            return BadRequest(OpenAiError("Prompt too long. Max 2048 characters.", code: "invalid_request_error"));
+        }
+        prompt = string.IsNullOrWhiteSpace(prompt) ? null : prompt.Trim();
+
         if (body is null || string.IsNullOrWhiteSpace(body.Url))
         {
             return BadRequest(OpenAiError("Missing 'url' field", code: "invalid_request_error"));
@@ -218,7 +244,7 @@ public sealed class AudioController : ControllerBase
             try { System.IO.File.Delete(tempPath); } catch { }
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(_config.Server.TimeoutSeconds));
-            var result = await transcriber.TranscribeAsync(wavPath, cts.Token);
+            var result = await transcriber.TranscribeAsync(wavPath, cts.Token, prompt);
             try { System.IO.File.Delete(wavPath); } catch { }
             return Ok(new
             {
@@ -249,6 +275,8 @@ public sealed class AudioController : ControllerBase
         [JsonPropertyName("filename")] public string? Filename { get; set; }
         [JsonPropertyName("model")] public string? Model { get; set; }
         [JsonPropertyName("language")] public string? Language { get; set; }
+        [JsonPropertyName("prompt")] public string? Prompt { get; set; }
+        [JsonPropertyName("initial_prompt")] public string? InitialPrompt { get; set; }
     }
 
     public sealed class UrlTranscriptionRequest
@@ -257,6 +285,8 @@ public sealed class AudioController : ControllerBase
         [JsonPropertyName("filename")] public string? Filename { get; set; }
         [JsonPropertyName("model")] public string? Model { get; set; }
         [JsonPropertyName("language")] public string? Language { get; set; }
+        [JsonPropertyName("prompt")] public string? Prompt { get; set; }
+        [JsonPropertyName("initial_prompt")] public string? InitialPrompt { get; set; }
     }
 
     private static object OpenAiError(string message, string type = "invalid_request_error", string? code = null, string? param = null)

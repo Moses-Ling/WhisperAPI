@@ -36,14 +36,38 @@ public sealed class WhisperTranscriber
         }
     }
 
-    public async Task<TranscriptionResult> TranscribeAsync(string wavPath, CancellationToken ct)
+    public async Task<TranscriptionResult> TranscribeAsync(string wavPath, CancellationToken ct, string? prompt = null)
     {
         if (_factory is null) await InitializeAsync(ct);
         if (_factory is null) throw new InvalidOperationException("Whisper factory not initialized");
 
-        await using var processor = _factory.CreateBuilder()
-            .WithLanguage(_config.Whisper.Language ?? "auto")
-            .Build();
+        dynamic builder = _factory.CreateBuilder()
+            .WithLanguage(_config.Whisper.Language ?? "auto");
+
+        if (!string.IsNullOrWhiteSpace(prompt))
+        {
+            try
+            {
+                var t = ((object)builder).GetType();
+                var m = t.GetMethod("WithInitialPrompt", new[] { typeof(string) })
+                        ?? t.GetMethod("WithPrompt", new[] { typeof(string) });
+                if (m is not null)
+                {
+                    builder = m.Invoke((object)builder, new object[] { prompt! }) ?? builder;
+                    _logger.LogInformation("Applied initial prompt (length={Len})", prompt!.Length);
+                }
+                else
+                {
+                    _logger.LogWarning("Initial prompt provided but builder lacks support; ignoring.");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to apply initial prompt; continuing without it.");
+            }
+        }
+
+        await using var processor = builder.Build();
 
         await using var fs = File.OpenRead(wavPath);
         var text = new System.Text.StringBuilder();
